@@ -1,0 +1,37 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencias
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Lint
+        run: ruff check src tests scripts
+      - name: Tests
+        run: pytest
+      - name: Kustomize
+        run: |
+          curl -sL https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.6.0/kustomize_v5.6.0_linux_amd64.tar.gz | tar -xz -C /tmp
+          /tmp/kustomize build platform/overlays/local >/tmp/local.yaml
+          /tmp/kustomize build platform/overlays/hetzner >/tmp/hetzner.yaml
+          test -s /tmp/local.yaml
+          test -s /tmp/hetzner.yaml
+      - name: Terraform
+        run: |
+          curl -sL https://releases.hashicorp.com/terraform/1.9.8/terraform_1.9.8_linux_amd64.zip -o /tmp/terraform.zip
+          python - <<'PY'
+          import zipfile
+          zipfile.ZipFile("/tmp/terraform.zip").extract("terraform", "/tmp")
+          PY
+          chmod +x /tmp/terraform
+          /tmp/terraform -chdir=infra/terraform init -backend=false -input=false
+          /tmp/terraform -chdir=infra/terraform validate

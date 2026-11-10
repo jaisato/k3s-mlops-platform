@@ -1,0 +1,85 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: drift-watcher
+  namespace: mlops
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: drift-watcher
+        spec:
+          serviceAccountName: drift-watcher
+          restartPolicy: Never
+          nodeSelector:
+            node-role.kubernetes.io/control-plane: "true"
+          containers:
+            - name: watcher
+              image: ghcr.io/jaisato/k3s-mlops-platform:0.1.0
+              command: ["python", "-m", "drift_watcher"]
+              env:
+                - name: WATCH_ROOT
+                  value: /data
+                - name: WATCH_NAMESPACE
+                  value: mlops
+                - name: KUBERNETES_SUBMIT
+                  value: incluster
+                - name: DRIFT_MIN_ROWS
+                  value: "50"
+                - name: DRIFT_PSI_THRESHOLD
+                  value: "0.2"
+                - name: CHURN_IMAGE
+                  value: ghcr.io/jaisato/mlops-churn-platform:latest
+                - name: WATCHER_IMAGE
+                  value: ghcr.io/jaisato/k3s-mlops-platform:0.1.0
+                - name: S3_BUCKET
+                  valueFrom:
+                    secretKeyRef:
+                      name: platform-secrets
+                      key: s3-bucket
+                      optional: true
+                - name: S3_ENDPOINT
+                  valueFrom:
+                    secretKeyRef:
+                      name: platform-secrets
+                      key: s3-endpoint
+                      optional: true
+                - name: S3_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: platform-secrets
+                      key: s3-access-key
+                      optional: true
+                - name: S3_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: platform-secrets
+                      key: s3-secret-key
+                      optional: true
+                - name: SENTRY_DSN
+                  valueFrom:
+                    secretKeyRef:
+                      name: platform-secrets
+                      key: glitchtip-dsn
+                      optional: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 512Mi
+              volumeMounts:
+                - name: platform-data
+                  mountPath: /data
+          volumes:
+            - name: platform-data
+              persistentVolumeClaim:
+                claimName: platform-data

@@ -1,0 +1,11 @@
+{
+  "currency": "EUR",
+  "ceiling": 15,
+  "lines": [
+    {"item": "k3s server CAX11", "eur": 4.5},
+    {"item": "k3s agent CAX11", "eur": 4.5},
+    {"item": "Object Storage y trafico", "eur": 1.5},
+    {"item": "snapshots", "eur": 1.0}
+  ],
+  "note": "Estimacion de catalogo para no pasar de 15 EUR. No es la factura. El precio real se confirma con la API de Hetzner antes de cualquier apply."
+}

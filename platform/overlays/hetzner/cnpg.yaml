@@ -1,0 +1,41 @@
+# Una instancia. El WAL sale a Object Storage: eso es el PITR.
+# Subir spec.instances a 2 cuando el presupuesto deje de ser el de 15 EUR.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: mlops-pg
+  namespace: mlops
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.6
+  storage:
+    size: 8Gi
+  bootstrap:
+    initdb:
+      database: glitchtip
+      owner: glitchtip
+      secret:
+        name: glitchtip-app
+  backup:
+    barmanObjectStore:
+      destinationPath: s3://mlops-backups/pg
+      endpointURL: https://fsn1.your-objectstorage.com
+      s3Credentials:
+        accessKeyId:
+          name: platform-secrets
+          key: s3-access-key
+        secretAccessKey:
+          name: platform-secrets
+          key: s3-secret-key
+      wal:
+        compression: gzip
+        maxParallel: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  affinity:
+    nodeSelector:
+      node-role.kubernetes.io/control-plane: "true"

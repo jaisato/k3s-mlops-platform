@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: churn-prod
+  namespace: mlops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: churn-prod
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: churn-prod
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      containers:
+        - name: api
+          image: ghcr.io/jaisato/mlops-churn-platform:latest
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: CHURN_ENVIRONMENT
+              value: production
+            - name: CHURN_MODEL_DIR
+              value: /models
+            - name: CHURN_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: platform-secrets
+                  key: churn-admin-token
+            - name: CHURN_MLFLOW_TRACKING_URI
+              value: http://mlflow:5000
+            - name: SENTRY_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: platform-secrets
+                  key: glitchtip-dsn
+                  optional: true
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 768Mi
+          volumeMounts:
+            - name: models-prod
+              mountPath: /models
+      volumes:
+        - name: models-prod
+          persistentVolumeClaim:
+            claimName: models-prod
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: churn-prod
+  namespace: mlops
+spec:
+  selector:
+    app.kubernetes.io/name: churn-prod
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

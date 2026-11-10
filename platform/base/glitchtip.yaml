@@ -1,0 +1,166 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: mlops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          args: ["--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+          ports:
+            - name: redis
+              containerPort: 6379
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 80Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: mlops
+spec:
+  selector:
+    app.kubernetes.io/name: redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: glitchtip
+  namespace: mlops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: glitchtip
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: glitchtip
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      initContainers:
+        - name: wait-db
+          image: postgres:16.6-alpine
+          command: ["sh", "-c", "until pg_isready -h mlops-pg-rw -U glitchtip; do sleep 2; done"]
+      containers:
+        - name: web
+          image: glitchtip/glitchtip:6.0
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: PORT
+              value: "8000"
+            - name: GLITCHTIP_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: platform-secrets
+                  key: glitchtip-db-password
+            - name: DATABASE_URL
+              value: postgres://glitchtip:$(GLITCHTIP_DB_PASSWORD)@mlops-pg-rw:5432/glitchtip
+            - name: REDIS_URL
+              value: redis://redis:6379/0
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: platform-secrets
+                  key: glitchtip-secret-key
+            - name: GLITCHTIP_DOMAIN
+              value: http://glitchtip.localtest.me:8080
+            - name: DEFAULT_FROM_EMAIL
+              value: glitchtip@localhost
+            - name: EMAIL_URL
+              value: consolemail://
+            - name: ENABLE_ORGANIZATION_CREATION
+              value: "false"
+            - name: CELERY_WORKER_AUTOSCALE
+              value: "1,1"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: glitchtip-worker
+  namespace: mlops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: glitchtip-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: glitchtip-worker
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      containers:
+        - name: worker
+          image: glitchtip/glitchtip:6.0
+          command: ["./bin/run-celery-with-beat.sh"]
+          env:
+            - name: GLITCHTIP_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: platform-secrets
+                  key: glitchtip-db-password
+            - name: DATABASE_URL
+              value: postgres://glitchtip:$(GLITCHTIP_DB_PASSWORD)@mlops-pg-rw:5432/glitchtip
+            - name: REDIS_URL
+              value: redis://redis:6379/0
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: platform-secrets
+                  key: glitchtip-secret-key
+            - name: GLITCHTIP_DOMAIN
+              value: http://glitchtip.localtest.me:8080
+            - name: EMAIL_URL
+              value: consolemail://
+            - name: CELERY_WORKER_AUTOSCALE
+              value: "1,1"
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: glitchtip
+  namespace: mlops
+spec:
+  selector:
+    app.kubernetes.io/name: glitchtip
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

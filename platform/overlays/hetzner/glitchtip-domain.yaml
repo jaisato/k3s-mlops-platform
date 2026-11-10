@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: glitchtip
+  namespace: mlops
+spec:
+  template:
+    spec:
+      containers:
+        - name: web
+          env:
+            - name: GLITCHTIP_DOMAIN
+              value: https://glitchtip.example.com

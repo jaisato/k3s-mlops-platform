@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: status-panel
+  namespace: mlops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: status-panel
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: status-panel
+    spec:
+      serviceAccountName: status-panel
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      containers:
+        - name: panel
+          image: ghcr.io/jaisato/k3s-mlops-platform:0.1.0
+          command: ["python", "-m", "status_panel", "--port", "8080"]
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: platform-data
+              mountPath: /data
+            - name: models-prod
+              mountPath: /data/models-prod
+              readOnly: true
+            - name: models-staging
+              mountPath: /data/models-staging
+              readOnly: true
+      volumes:
+        - name: platform-data
+          persistentVolumeClaim:
+            claimName: platform-data
+        - name: models-prod
+          persistentVolumeClaim:
+            claimName: models-prod
+        - name: models-staging
+          persistentVolumeClaim:
+            claimName: models-staging
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: status-panel
+  namespace: mlops
+spec:
+  selector:
+    app.kubernetes.io/name: status-panel
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

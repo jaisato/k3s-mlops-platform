@@ -1,0 +1,35 @@
+# Job manual. Siembra el modelo de produccion una vez.
+# No forma parte del CronJob de drift y no entra en `kubectl apply -k`.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: bootstrap-prod
+  namespace: mlops
+  labels:
+    mlops.platform/writes-prod: manual-bootstrap
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      containers:
+        - name: train
+          image: ghcr.io/jaisato/mlops-churn-platform:latest
+          command: ["python", "-m", "churn.training.train", "--rows", "5000", "--model-dir", "/models"]
+          env:
+            - name: CHURN_MLFLOW_TRACKING_URI
+              value: http://mlflow:5000
+            - name: CHURN_MLFLOW_CHAMPION_ALIAS
+              value: champion
+            - name: CHURN_MIN_ROC_AUC
+              value: "0.75"
+          volumeMounts:
+            - name: models-prod
+              mountPath: /models
+      volumes:
+        - name: models-prod
+          persistentVolumeClaim:
+            claimName: models-prod

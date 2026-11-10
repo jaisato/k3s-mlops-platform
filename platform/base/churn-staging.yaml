@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: churn-staging
+  namespace: mlops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: churn-staging
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: churn-staging
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      containers:
+        - name: api
+          image: ghcr.io/jaisato/mlops-churn-platform:latest
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: CHURN_ENVIRONMENT
+              value: staging
+            - name: CHURN_MODEL_DIR
+              value: /models
+            - name: CHURN_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: platform-secrets
+                  key: churn-admin-token
+            - name: CHURN_MLFLOW_TRACKING_URI
+              value: http://mlflow:5000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 768Mi
+          volumeMounts:
+            - name: models-staging
+              mountPath: /models
+      volumes:
+        - name: models-staging
+          persistentVolumeClaim:
+            claimName: models-staging
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: churn-staging
+  namespace: mlops
+spec:
+  selector:
+    app.kubernetes.io/name: churn-staging
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

@@ -1,0 +1,199 @@
+# Reproducción local con el Docker de WSL2. No usa Kubernetes.
+# Las contraseñas de abajo solo valen para esta máquina.
+
+name: k3s-mlops
+
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      GLITCHTIP_DB_PASSWORD: ${GLITCHTIP_DB_PASSWORD:-local-glitchtip}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./platform/overlays/local/postgres-init.sh:/docker-entrypoint-initdb.d/01-glitchtip.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb"]
+    restart: unless-stopped
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.22.0
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --port=5000
+      - --backend-store-uri=sqlite:////mlflow/mlflow.db
+      - --artifacts-destination=/mlflow/artifacts
+      - --workers=1
+    ports:
+      - "127.0.0.1:5050:5000"
+    volumes:
+      - mlflow-data:/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  s3:
+    image: adobe/s3mock:3.12.0
+    ports:
+      - "127.0.0.1:9090:9090"
+    environment:
+      initialBuckets: mlops-landing,mlops-backups
+    restart: unless-stopped
+
+  glitchtip:
+    image: glitchtip/glitchtip:6.0
+    ports:
+      - "127.0.0.1:8002:8000"
+    environment: &glitchtip_env
+      PORT: "8000"
+      DATABASE_URL: postgres://glitchtip:${GLITCHTIP_DB_PASSWORD:-local-glitchtip}@postgres:5432/glitchtip
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:-local-glitchtip-secret-key-change-me}
+      GLITCHTIP_DOMAIN: http://127.0.0.1:8002
+      DEFAULT_FROM_EMAIL: glitchtip@localhost
+      EMAIL_URL: consolemail://
+      ENABLE_ORGANIZATION_CREATION: "true"
+      CELERY_WORKER_AUTOSCALE: "1,1"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
+  glitchtip-worker:
+    image: glitchtip/glitchtip:6.0
+    command: ["./bin/run-celery-with-beat.sh"]
+    environment: *glitchtip_env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
+  bootstrap:
+    build:
+      context: ../mlops-churn-platform
+    image: mlops-churn-platform:local
+    user: "0:0"
+    command: ["python", "-m", "churn.training.train", "--rows", "4000", "--model-dir", "/models"]
+    environment:
+      CHURN_MLFLOW_TRACKING_URI: http://mlflow:5000
+      CHURN_MLFLOW_CHAMPION_ALIAS: champion
+      CHURN_MIN_ROC_AUC: "0.75"
+    volumes:
+      - models-prod:/models
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    restart: "no"
+
+  churn-prod:
+    image: mlops-churn-platform:local
+    user: "0:0"
+    ports:
+      - "127.0.0.1:8010:8000"
+    environment: &churn_env
+      CHURN_ENVIRONMENT: local
+      CHURN_MODEL_DIR: /models
+      CHURN_ADMIN_TOKEN: token-local
+      CHURN_MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes:
+      - models-prod:/models
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  churn-staging:
+    image: mlops-churn-platform:local
+    user: "0:0"
+    ports:
+      - "127.0.0.1:8011:8000"
+    environment:
+      CHURN_ENVIRONMENT: local
+      CHURN_MODEL_DIR: /models
+      CHURN_ADMIN_TOKEN: token-local
+      CHURN_MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes:
+      - models-staging:/models
+    restart: unless-stopped
+
+  panel:
+    build: .
+    image: k3s-mlops-platform:local
+    user: "0:0"
+    command: ["python", "-m", "status_panel", "--port", "8080", "--root", "/data"]
+    ports:
+      - "127.0.0.1:8092:8080"
+    volumes:
+      - platform-data:/data
+      - models-prod:/data/models-prod:ro
+      - models-staging:/data/models-staging:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  tools:
+    image: k3s-mlops-platform:local
+    user: "0:0"
+    profiles: ["tools"]
+    entrypoint: ["python"]
+    environment:
+      STAGING_RELOAD_URL: http://churn-staging:8000/model/reload
+      STAGING_ADMIN_TOKEN: token-local
+      DRIFT_MIN_ROWS: "50"
+      DRIFT_PSI_THRESHOLD: "0.2"
+    volumes:
+      - platform-data:/data
+      - models-prod:/prod:ro
+      - models-candidate:/candidate
+      - models-staging:/staging
+
+  trainer:
+    image: mlops-churn-platform:local
+    user: "0:0"
+    profiles: ["tools"]
+    entrypoint: ["python", "-m", "churn.training.train"]
+    environment:
+      CHURN_MLFLOW_TRACKING_URI: http://mlflow:5000
+      CHURN_MLFLOW_CHAMPION_ALIAS: ""
+      CHURN_MIN_ROC_AUC: "0.75"
+      CHURN_MODEL_DIR: /candidate
+    volumes:
+      - models-candidate:/candidate
+      - platform-data:/data
+
+volumes:
+  postgres-data:
+  mlflow-data:
+  models-prod:
+  models-staging:
+  models-candidate:
+  platform-data:

@@ -1,0 +1,27 @@
+#cloud-config
+package_update: true
+packages:
+  - fail2ban
+  - curl
+  - ca-certificates
+  - open-iscsi
+  - nfs-common
+users:
+  - name: deploy
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - ${ssh_public_key}
+write_files:
+  - path: /etc/fail2ban/jail.d/sshd.local
+    content: |
+      [sshd]
+      enabled = true
+      maxretry = 5
+      bantime = 1h
+runcmd:
+  - [systemctl, enable, --now, fail2ban]
+  - [sh, -c, "until ip -4 addr show | grep -q '${private_ip}'; do sleep 2; done"]
+  - [sh, -c, "until curl -kfsS https://${server_ip}:6443/ping; do sleep 3; done"]
+  - [sh, -c, "curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='${k3s_version}' K3S_URL='https://${server_ip}:6443' K3S_TOKEN='${k3s_token}' INSTALL_K3S_EXEC='agent --node-ip=${private_ip}' sh -"]
