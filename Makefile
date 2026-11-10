@@ -18,17 +18,27 @@ manifests:
 	kustomize build platform/overlays/local >/tmp/k3s-mlops-local.yaml
 	kustomize build platform/overlays/hetzner >/tmp/k3s-mlops-hetzner.yaml
 
-secrets:
+secrets: secrets-local
+
+secrets-local:
+	$(MAKE) secrets-apply S3_ENDPOINT=http://s3mock.mlops.svc:9090 S3_BUCKET=mlops-landing S3_ACCESS_KEY=mlops S3_SECRET_KEY="$$(openssl rand -hex 24)"
+
+secrets-hetzner:
+	@test -n "$$S3_ENDPOINT" && test -n "$$S3_ACCESS_KEY" && test -n "$$S3_SECRET_KEY" && test -n "$$S3_BUCKET" || \
+	  { echo "Define S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY y S3_SECRET_KEY" >&2; exit 1; }
+	$(MAKE) secrets-apply
+
+secrets-apply:
 	kubectl create namespace mlops --dry-run=client -o yaml | kubectl apply -f -
 	kubectl -n mlops create secret generic platform-secrets \
 	  --from-literal=churn-admin-token="$$(openssl rand -hex 32)" \
 	  --from-literal=glitchtip-db-password="$$(openssl rand -hex 24)" \
 	  --from-literal=glitchtip-secret-key="$$(openssl rand -hex 32)" \
 	  --from-literal=postgres-superuser-password="$$(openssl rand -hex 24)" \
-	  --from-literal=s3-access-key=mlops \
-	  --from-literal=s3-secret-key="$$(openssl rand -hex 24)" \
-	  --from-literal=s3-bucket=mlops-landing \
-	  --from-literal=s3-endpoint=http://s3mock.mlops.svc:9090 \
+	  --from-literal=s3-access-key="$(S3_ACCESS_KEY)" \
+	  --from-literal=s3-secret-key="$(S3_SECRET_KEY)" \
+	  --from-literal=s3-bucket="$(S3_BUCKET)" \
+	  --from-literal=s3-endpoint="$(S3_ENDPOINT)" \
 	  --dry-run=client -o yaml | kubectl apply -f -
 	kubectl -n mlops create secret generic glitchtip-app \
 	  --from-literal=username=glitchtip \

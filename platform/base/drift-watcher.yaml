@@ -37,7 +37,7 @@ spec:
                 - name: DRIFT_PSI_THRESHOLD
                   value: "0.2"
                 - name: CHURN_IMAGE
-                  value: ghcr.io/jaisato/mlops-churn-platform:latest
+                  value: ghcr.io/jaisato/mlops-churn-platform:0.1.0
                 - name: WATCHER_IMAGE
                   value: ghcr.io/jaisato/k3s-mlops-platform:0.1.0
                 - name: S3_BUCKET

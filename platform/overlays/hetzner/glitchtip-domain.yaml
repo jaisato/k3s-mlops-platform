@@ -10,4 +10,22 @@ spec:
         - name: web
           env:
             - name: GLITCHTIP_DOMAIN
-              value: https://glitchtip.example.com
+              value: https://k3s-mlops.jasato.com/glitchtip
+            - name: FORCE_SCRIPT_NAME
+              value: /glitchtip
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: glitchtip-worker
+  namespace: mlops
+spec:
+  template:
+    spec:
+      containers:
+        - name: worker
+          env:
+            - name: GLITCHTIP_DOMAIN
+              value: https://k3s-mlops.jasato.com/glitchtip
+            - name: FORCE_SCRIPT_NAME
+              value: /glitchtip

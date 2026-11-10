@@ -26,7 +26,7 @@ El modelo no vive aquí. El entrenamiento, el gate de AUC y el registro en MLflo
 - **Los pods con disco van al nodo servidor.** `local-path` es ReadWriteOnce. El agent existe para que el clúster sea de dos nodos y para el agente de Beszel.
 - **Terraform propio.** kube-hetzner y Edka aprovisionan más rápido y tapan justo el trabajo que este repo tiene que enseñar.
 - **Beszel no tiene Ingress.** El login de administración no es público. Se abre con `kubectl port-forward`. El agente es un DaemonSet que se aplica cuando el hub ya ha dado un token.
-- **Sin dominio no hay Let's Encrypt.** El overlay de Hetzner deja los hosts en `example.com` para que los cambies. En local se usa `localtest.me`.
+- **Un solo dominio público.** Producción es `https://k3s-mlops.jasato.com`: el panel en `/`, MLflow en `/mlflow`, GlitchTip en `/glitchtip`, y las APIs en `/prod` y `/staging`. El certificado lo pide cert-manager cuando el DNS apunte al servidor.
 
 ## Coste
 

@@ -3,6 +3,10 @@ kind: Kustomization
 resources:
   - ../../base
   - cnpg.yaml
+  - letsencrypt-issuer.yaml
+  - certificate.yaml
+  - ingress-paths.yaml
 patches:
   - path: ingress.yaml
   - path: glitchtip-domain.yaml
+  - path: mlflow-prefix.yaml

@@ -5,48 +5,12 @@ metadata:
   namespace: mlops
 spec:
   ingressClassName: nginx
+  tls:
+    - hosts:
+        - k3s-mlops.jasato.com
+      secretName: k3s-mlops-tls
   rules:
-    - host: api.example.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: churn-prod
-                port:
-                  number: 8000
-    - host: staging.example.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: churn-staging
-                port:
-                  number: 8000
-    - host: mlflow.example.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: mlflow
-                port:
-                  number: 5000
-    - host: glitchtip.example.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: glitchtip
-                port:
-                  number: 8000
-    - host: status.example.com
+    - host: k3s-mlops.jasato.com
       http:
         paths:
           - path: /

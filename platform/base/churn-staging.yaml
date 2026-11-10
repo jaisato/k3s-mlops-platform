@@ -17,7 +17,7 @@ spec:
         node-role.kubernetes.io/control-plane: "true"
       containers:
         - name: api
-          image: ghcr.io/jaisato/mlops-churn-platform:latest
+          image: ghcr.io/jaisato/mlops-churn-platform:0.1.0
           ports:
             - name: http
               containerPort: 8000
