@@ -1,6 +1,6 @@
 [project]
 name = "k3s-mlops-platform"
-version = "0.1.0"
+version = "0.1.1"
 description = "Plataforma K3s para MLOps continuo, drift y observabilidad"
 requires-python = ">=3.11"
 dependencies = [
