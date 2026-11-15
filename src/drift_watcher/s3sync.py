@@ -2,21 +2,38 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Protocol
 
 
 class ObjectClient(Protocol):
-    def list_objects_v2(self, *, Bucket: str, Prefix: str) -> dict: ...
+    def list_objects_v2(
+        self, *, Bucket: str, Prefix: str, ContinuationToken: str = ""
+    ) -> dict: ...
 
     def download_file(self, Bucket: str, Key: str, Filename: str) -> None: ...
 
 
+def _objects(client: ObjectClient, *, bucket: str, prefix: str) -> Iterator[dict]:
+    request = {"Bucket": bucket, "Prefix": prefix}
+    seen_tokens: set[str] = set()
+    while True:
+        response = client.list_objects_v2(**request)
+        yield from response.get("Contents", [])
+        if not response.get("IsTruncated", False):
+            return
+        token = response.get("NextContinuationToken")
+        if not isinstance(token, str) or not token or token in seen_tokens:
+            raise RuntimeError("S3 devolvio una pagina truncada sin continuacion valida")
+        seen_tokens.add(token)
+        request["ContinuationToken"] = token
+
+
 def sync_landing(client: ObjectClient, *, bucket: str, prefix: str, landing: Path) -> list[Path]:
     landing.mkdir(parents=True, exist_ok=True)
-    response = client.list_objects_v2(Bucket=bucket, Prefix=prefix)
     written = []
-    for item in response.get("Contents", []):
+    for item in _objects(client, bucket=bucket, prefix=prefix):
         key = str(item.get("Key", ""))
         if ".." in key.split("/") or key.startswith("/"):
             continue
