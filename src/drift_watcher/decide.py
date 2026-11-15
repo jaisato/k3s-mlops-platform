@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
 
 
@@ -98,8 +99,12 @@ def decide_promotion(
             promote_to_staging=False,
             promote_to_production=False,
             reason=reason,
-            candidate_auc=candidate_auc,
-            champion_auc=champion_auc,
+            candidate_auc=(
+                candidate_auc if candidate_auc is None or math.isfinite(candidate_auc) else None
+            ),
+            champion_auc=(
+                champion_auc if champion_auc is None or math.isfinite(champion_auc) else None
+            ),
             frozen=frozen,
             trainer_decision=trainer_decision,
         )
@@ -110,6 +115,15 @@ def decide_promotion(
         return reject("el trainer no promovio al candidato dentro del volumen de trabajo")
     if candidate_auc is None:
         return reject("el candidato no trae ROC AUC")
+    # NaN makes ordered comparisons false, so threshold checks alone fail open.
+    if not math.isfinite(candidate_auc) or not 0 <= candidate_auc <= 1:
+        return reject("ROC AUC del candidato no valido: debe ser finito entre 0 y 1")
+    if champion_auc is not None and (not math.isfinite(champion_auc) or not 0 <= champion_auc <= 1):
+        return reject("ROC AUC del campeon no valido: debe ser finito entre 0 y 1")
+    if not math.isfinite(min_auc) or not 0 <= min_auc <= 1:
+        return reject("umbral ROC AUC no valido: debe ser finito entre 0 y 1")
+    if not math.isfinite(margin):
+        return reject("margen de promocion no valido: debe ser finito")
     if candidate_auc < min_auc:
         return reject(f"AUC {candidate_auc:.4f} por debajo del minimo {min_auc}")
     if champion_auc is not None and candidate_auc < champion_auc - margin:
